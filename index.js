@@ -6,27 +6,30 @@ const moment = require('moment');
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: "*" } });
+
+const io = new Server(server, {
+  cors: { origin: "*", methods: ["GET", "POST"] }
+});
 
 const PORT = process.env.PORT || 5000;
-
 const devices = new Map();
-const commands = new Map();
 
 app.use(express.json());
 
-app.get('/', (req, res) => res.send('MAXxxRAT Server Running'));
+app.get('/', (req, res) => {
+  res.send('<h1>MAXxxRAT Server Running</h1>');
+});
 
-// Register Device
+// ====================== SOCKET LOGIC ======================
 io.on('connection', (socket) => {
-  console.log('New Socket Connected:', socket.id);
+  console.log('New connection:', socket.id);
 
   socket.on('register_device', (data) => {
     const id = data.device_id || uuidv4();
     devices.set(id, {
-      id,
-      model: data.model,
-      version: data.version,
+      id: id,
+      model: data.model || 'Unknown',
+      version: data.version || 'Unknown',
       socket_id: socket.id,
       last_seen: moment().format(),
       status: 'online'
@@ -37,20 +40,23 @@ io.on('connection', (socket) => {
   });
 
   socket.on('heartbeat', (data) => {
-    const dev = devices.get(data.device_id);
-    if (dev) {
+    if (data.device_id && devices.has(data.device_id)) {
+      const dev = devices.get(data.device_id);
       dev.last_seen = moment().format();
       dev.socket_id = socket.id;
     }
   });
 
-  socket.on('new_command', (data) => { /* ignore */ });
+  socket.on('disconnect', () => {
+    console.log('Device disconnected');
+  });
 });
 
-// Send Command from Admin
+// ====================== SEND COMMAND ======================
 app.post('/sendCommand', (req, res) => {
   const { device_id, command, args = {} } = req.body;
-  console.log(`Received Command Request: ${command} for ${device_id}`);
+  
+  console.log(`[Command Request] ${command} for ${device_id}`);
 
   if (!devices.has(device_id)) {
     return res.json({ status: 'error', message: 'Device not found' });
@@ -66,14 +72,10 @@ app.post('/sendCommand', (req, res) => {
     timestamp: moment().format()
   };
 
-  commands.set(cmdId, newCmd);
-
   const dev = devices.get(device_id);
   if (dev && dev.socket_id) {
     io.to(dev.socket_id).emit('new_command', newCmd);
-    console.log(`✅ Command Sent Successfully to ${device_id} → ${command}`);
-  } else {
-    console.log('❌ Device socket not found');
+    console.log(`✅ Command Sent: ${command} to ${device_id}`);
   }
 
   res.json({ status: 'success', command_id: cmdId });
