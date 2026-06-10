@@ -16,13 +16,10 @@ const devices = new Map();
 
 app.use(express.json());
 
-app.get('/', (req, res) => {
-  res.send('<h1>MAXxxRAT Server Running</h1>');
-});
+app.get('/', (req, res) => res.send('MAXxxRAT Server Running'));
 
-// ====================== SOCKET LOGIC ======================
 io.on('connection', (socket) => {
-  console.log('New connection:', socket.id);
+  console.log('New Socket:', socket.id);
 
   socket.on('register_device', (data) => {
     const id = data.device_id || uuidv4();
@@ -35,7 +32,9 @@ io.on('connection', (socket) => {
       status: 'online'
     });
     socket.device_id = id;
-    console.log(`Device Registered: ${id}`);
+    console.log(`✅ Device Registered: ${id}`);
+    
+    // Force broadcast to all admins
     io.emit('devices_update', Array.from(devices.values()));
   });
 
@@ -44,6 +43,7 @@ io.on('connection', (socket) => {
       const dev = devices.get(data.device_id);
       dev.last_seen = moment().format();
       dev.socket_id = socket.id;
+      io.emit('devices_update', Array.from(devices.values()));
     }
   });
 
@@ -52,39 +52,27 @@ io.on('connection', (socket) => {
   });
 });
 
-// ====================== SEND COMMAND ======================
+// Send Command
 app.post('/sendCommand', (req, res) => {
   const { device_id, command, args = {} } = req.body;
-  
-  console.log(`[Command Request] ${command} for ${device_id}`);
+  console.log(`Command Request → ${command} for ${device_id}`);
 
   if (!devices.has(device_id)) {
     return res.json({ status: 'error', message: 'Device not found' });
   }
 
   const cmdId = uuidv4();
-  const newCmd = {
-    id: cmdId,
-    device_id,
-    command,
-    args,
-    status: 'pending',
-    timestamp: moment().format()
-  };
+  const newCmd = { id: cmdId, device_id, command, args, status: 'pending' };
 
   const dev = devices.get(device_id);
   if (dev && dev.socket_id) {
     io.to(dev.socket_id).emit('new_command', newCmd);
-    console.log(`✅ Command Sent: ${command} to ${device_id}`);
+    console.log(`✅ Command Sent to Device`);
   }
 
-  res.json({ status: 'success', command_id: cmdId });
-});
-
-app.get('/devices', (req, res) => {
-  res.json(Array.from(devices.values()));
+  res.json({ status: 'success' });
 });
 
 server.listen(PORT, () => {
-  console.log(`MAXxxRAT Server Running on Port ${PORT}`);
+  console.log(`MAXxxRAT Server Running on ${PORT}`);
 });
